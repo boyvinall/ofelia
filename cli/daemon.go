@@ -6,6 +6,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/ramr/go-reaper"
+
 	"github.com/mcuadros/ofelia/core"
 )
 
@@ -76,11 +78,30 @@ func (c *DaemonCommand) boot() (err error) {
 
 func (c *DaemonCommand) start() error {
 	c.setSignals()
+	c.reapZombies()
+
 	if err := c.scheduler.Start(); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+// reapZombies starts a goroutine to reap zombie processes
+func (c *DaemonCommand) reapZombies() {
+	config := reaper.MakeConfig()
+	config.StatusChannel = make(chan reaper.Status, 5)
+	config.Debug = false
+	go reaper.Start(config)
+	go func() {
+		select {
+		case status, ok := <-config.StatusChannel:
+			if !ok {
+				return
+			}
+			c.Logger.Debugf("Reaped zombie process PID %d with exit status %d", status.Pid, status.WaitStatus.ExitStatus())
+		}
+	}()
 }
 
 func (c *DaemonCommand) setSignals() {
